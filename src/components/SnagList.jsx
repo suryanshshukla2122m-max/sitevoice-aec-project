@@ -1,13 +1,37 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Search, ChevronDown, ChevronUp, Plus, Trash2, CheckCircle2, Clock, AlertTriangle } from 'lucide-react';
+import {
+  Search,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Trash2,
+  Edit2,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+} from 'lucide-react';
 import StatusBadge from './StatusBadge';
+
+function formatShortDate(dateStr) {
+  if (!dateStr) return '—';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
 
 export function SnagList({
   snags = [],
   isLoading,
   onOpenCreate,
+  onEditSnag,
   onUpdateStatus,
   onDeleteSnag,
+  canDelete = true,
+  canEdit = true,
   initialFilter = 'ALL',
   initialExpandedId = null,
   projectName = '',
@@ -28,9 +52,16 @@ export function SnagList({
 
   const filteredSnags = useMemo(() => {
     return snags.filter((snag) => {
-      const matchesStatus =
-        statusFilter === 'ALL' ||
-        snag.status?.toLowerCase() === statusFilter.toLowerCase();
+      let matchesStatus = true;
+      if (statusFilter === 'ALL') {
+        matchesStatus = true;
+      } else if (statusFilter === 'ACTIVE') {
+        matchesStatus = snag.status === 'Open' || snag.status === 'In Progress';
+      } else if (statusFilter === 'Resolved') {
+        matchesStatus = snag.status === 'Resolved' || snag.status === 'Closed';
+      } else {
+        matchesStatus = snag.status?.toLowerCase() === statusFilter.toLowerCase();
+      }
 
       const matchesPriority =
         priorityFilter === 'ALL' ||
@@ -41,6 +72,7 @@ export function SnagList({
         !query ||
         snag.title?.toLowerCase().includes(query) ||
         snag.location?.toLowerCase().includes(query) ||
+        snag.description?.toLowerCase().includes(query) ||
         snag.assigneeId?.name?.toLowerCase().includes(query);
 
       return matchesStatus && matchesPriority && matchesSearch;
@@ -61,30 +93,38 @@ export function SnagList({
     }
   };
 
-  const openCount = snags.filter((s) => s.status === 'Open').length;
+  const openOnlyCount = snags.filter((s) => s.status === 'Open').length;
   const inProgressCount = snags.filter((s) => s.status === 'In Progress').length;
+  const activeCount = openOnlyCount + inProgressCount;
   const resolvedCount = snags.filter((s) => ['Resolved', 'Closed'].includes(s.status)).length;
 
   return (
     <div className="registry-page-view" role="region" aria-label="Problems List">
-      {/* Top Header */}
+      {/* Top Page Header */}
       <div className="registry-page-header">
         <div className="registry-header-title-wrap">
           <div>
-            <h1 className="registry-main-title">Problems</h1>
+            <h1 className="registry-main-title">Problems (Snags)</h1>
             <p className="registry-main-subtitle">
-              Track and resolve site issues and punch list items for {projectName || 'Active Project'}
+              Track, assign, and resolve reported site defects for {projectName || 'Active Project'}
             </p>
           </div>
-          <div className="registry-header-stats">
+          <div className="registry-header-stats" role="group" aria-label="Quick status filters">
             <button
               type="button"
-              className={`stat-pill-btn amber ${statusFilter === 'Open' ? 'is-active' : ''}`}
-              onClick={() => setStatusFilter(statusFilter === 'Open' ? 'ALL' : 'Open')}
-              title="Filter by Open problems"
+              className={`stat-pill-btn ${statusFilter === 'ALL' ? 'is-active' : ''}`}
+              onClick={() => setStatusFilter('ALL')}
             >
-              <AlertTriangle size={13} />
-              <span>{openCount} Open</span>
+              <span>All ({snags.length})</span>
+            </button>
+            <button
+              type="button"
+              className={`stat-pill-btn amber ${statusFilter === 'ACTIVE' ? 'is-active' : ''}`}
+              onClick={() => setStatusFilter(statusFilter === 'ACTIVE' ? 'ALL' : 'ACTIVE')}
+              title="Filter by Open and In Progress problems"
+            >
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{activeCount} Open</span>
             </button>
             <button
               type="button"
@@ -92,7 +132,7 @@ export function SnagList({
               onClick={() => setStatusFilter(statusFilter === 'In Progress' ? 'ALL' : 'In Progress')}
               title="Filter by In Progress problems"
             >
-              <Clock size={13} />
+              <Clock size={13} aria-hidden="true" />
               <span>{inProgressCount} In Progress</span>
             </button>
             <button
@@ -101,7 +141,7 @@ export function SnagList({
               onClick={() => setStatusFilter(statusFilter === 'Resolved' ? 'ALL' : 'Resolved')}
               title="Filter by Resolved problems"
             >
-              <CheckCircle2 size={13} />
+              <CheckCircle2 size={13} aria-hidden="true" />
               <span>{resolvedCount} Resolved</span>
             </button>
           </div>
@@ -114,20 +154,20 @@ export function SnagList({
             onClick={onOpenCreate}
             aria-label="Report a new problem"
           >
-            <Plus size={16} />
+            <Plus size={16} aria-hidden="true" />
             <span>Report a Problem</span>
           </button>
         )}
       </div>
 
-      {/* Compact Toolbar */}
+      {/* Search & Filter Toolbar */}
       <div className="compact-toolbar">
         <div className="toolbar-search-field">
-          <Search size={14} className="search-icon" aria-hidden="true" />
+          <Search size={15} className="search-icon" aria-hidden="true" />
           <input
             type="text"
             className="toolbar-input"
-            placeholder="Search problems by title, location, or contractor…"
+            placeholder="Search problems by issue, location, details, or contractor…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Search problems"
@@ -152,7 +192,8 @@ export function SnagList({
             aria-label="Filter by status"
           >
             <option value="ALL">All Statuses ({snags.length})</option>
-            <option value="Open">Open ({openCount})</option>
+            <option value="ACTIVE">Open & In Progress ({activeCount})</option>
+            <option value="Open">Open Only ({openOnlyCount})</option>
             <option value="In Progress">In Progress ({inProgressCount})</option>
             <option value="Resolved">Resolved ({resolvedCount})</option>
           </select>
@@ -169,25 +210,36 @@ export function SnagList({
             <option value="Medium">Medium</option>
             <option value="Low">Low</option>
           </select>
+
+          {(statusFilter !== 'ALL' || priorityFilter !== 'ALL' || searchQuery) && (
+            <button
+              type="button"
+              className="toolbar-reset-btn"
+              onClick={() => {
+                setStatusFilter('ALL');
+                setPriorityFilter('ALL');
+                setSearchQuery('');
+              }}
+            >
+              Reset
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Clean Table / List */}
+      {/* Data Table / States */}
       {isLoading ? (
-        <div className="table-empty-msg">
-          <span className="spinner-dot" />
-          <span>Loading problems from MongoDB…</span>
-        </div>
+        <div className="table-empty-msg">Loading problems from project records…</div>
       ) : filteredSnags.length === 0 ? (
         <div className="registry-empty-state">
           <div className="empty-state-icon">
-            <AlertTriangle size={24} />
+            <AlertTriangle size={24} aria-hidden="true" />
           </div>
           <h3 className="empty-state-title">No problems match your current filters</h3>
           <p className="empty-state-subtitle">
             {searchQuery || statusFilter !== 'ALL' || priorityFilter !== 'ALL'
-              ? 'Try adjusting your search query or status filter.'
-              : 'All reported problems have been resolved, or no problems have been reported yet.'}
+              ? 'Try clearing your search query or switching status and priority filters.'
+              : 'No problems have been recorded for this project yet.'}
           </p>
           {onOpenCreate && (
             <button
@@ -195,7 +247,7 @@ export function SnagList({
               className="btn-create-record btn-empty-cta"
               onClick={onOpenCreate}
             >
-              <Plus size={15} />
+              <Plus size={15} aria-hidden="true" />
               <span>Report a Problem</span>
             </button>
           )}
@@ -205,11 +257,12 @@ export function SnagList({
           <table className="clean-data-table">
             <thead>
               <tr>
-                <th className="th-title">Problem / Title</th>
+                <th className="th-title">Problem</th>
                 <th className="th-loc">Location</th>
                 <th className="th-prio">Priority</th>
-                <th className="th-status">Problem Status</th>
-                <th className="th-assignee">Assigned To</th>
+                <th className="th-status">Status</th>
+                <th className="th-assignee">Assigned Contractor</th>
+                <th className="th-date">Reported</th>
                 <th className="th-actions">Actions</th>
               </tr>
             </thead>
@@ -228,11 +281,9 @@ export function SnagList({
                       <td className="cell-title">
                         <div className="cell-title-wrap">
                           <span className="record-main-title">{snag.title}</span>
-                          {snag.description && (
-                            <span className="expand-indicator" title="Toggle additional details">
-                              {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                            </span>
-                          )}
+                          <span className="expand-indicator" title="View problem details">
+                            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          </span>
                         </div>
                       </td>
                       <td className="cell-loc">
@@ -270,21 +321,35 @@ export function SnagList({
                           <span className="unassigned-label">Unassigned</span>
                         )}
                       </td>
+                      <td className="cell-date">
+                        <span className="date-cell-text">{formatShortDate(snag.createdAt)}</span>
+                      </td>
                       <td className="cell-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="table-actions-group">
-                          {onUpdateStatus && snag.status !== 'Resolved' && (
+                          {onUpdateStatus && snag.status !== 'Resolved' && snag.status !== 'Closed' && (
                             <button
                               type="button"
                               className="action-btn-quick-resolve"
                               onClick={() => handleStatusChange(snag._id, 'Resolved')}
                               disabled={isUpdating}
                               title="Mark resolved"
-                              aria-label="Mark resolved"
+                              aria-label={`Mark ${snag.title} resolved`}
                             >
                               <CheckCircle2 size={15} />
                             </button>
                           )}
-                          {onDeleteSnag && (
+                          {canEdit && onEditSnag && (
+                            <button
+                              type="button"
+                              className="action-btn-edit"
+                              onClick={() => onEditSnag(snag)}
+                              title="Edit problem details"
+                              aria-label={`Edit problem ${snag.title}`}
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                          )}
+                          {canDelete && onDeleteSnag && (
                             <button
                               type="button"
                               className="action-btn-delete"
@@ -298,14 +363,21 @@ export function SnagList({
                         </div>
                       </td>
                     </tr>
-                    {isExpanded && snag.description && (
+                    {isExpanded && (
                       <tr className="data-table-subrow">
-                        <td colSpan={6} className="cell-subrow-content">
+                        <td colSpan={7} className="cell-subrow-content">
                           <div className="subrow-inner">
-                            <span className="subrow-heading">Additional Details:</span>
-                            <p className="subrow-desc">{snag.description}</p>
+                            <span className="subrow-heading">Problem Details</span>
+                            <p className="subrow-desc">
+                              {snag.description || 'No additional notes recorded for this problem.'}
+                            </p>
                             <div className="subrow-meta">
                               <span>Recorded: {new Date(snag.createdAt).toLocaleString()}</span>
+                              {(snag.reporterId?.name || snag.reporterName) && (
+                                <span>
+                                  · Reported by: {snag.reporterId?.name || snag.reporterName}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </td>

@@ -24,10 +24,17 @@ async function login(req, res, next) {
       });
     }
 
-    if (password && user.password && user.password !== password.trim()) {
+    if (!password || !String(password).trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password is required.',
+      });
+    }
+
+    if (user.password && user.password !== String(password).trim()) {
       return res.status(401).json({
         success: false,
-        message: 'Incorrect password. Default password for demo is "password123" or role-specific.',
+        message: 'Incorrect password. Default demo passwords: admin123, pm123, or password123.',
       });
     }
 
@@ -161,6 +168,13 @@ async function listUsers(req, res, next) {
  */
 async function createUser(req, res, next) {
   try {
+    if (!req.user || req.user.role !== 'Admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only Administrators can add team members.',
+      });
+    }
+
     const { name, email, role, phone, company, assignedProjects, password = 'password123' } = req.body;
 
     if (!name || !email || !role) {
@@ -204,6 +218,13 @@ async function createUser(req, res, next) {
  */
 async function updateUser(req, res, next) {
   try {
+    if (!req.user || req.user.role !== 'Admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only Administrators can update team members.',
+      });
+    }
+
     const { id } = req.params;
     const { name, role, phone, company, assignedProjects } = req.body;
 

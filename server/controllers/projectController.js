@@ -238,16 +238,18 @@ async function getProjectSummary(req, res, next) {
 
     const [
       totalSnags,
-      openSnags,
+      strictOpenSnags,
+      inProgressSnags,
       resolvedSnags,
       totalTasks,
-      pendingTasks,
+      strictPendingTasks,
       inProgressTasks,
       completedTasks,
       teamMembers,
     ] = await Promise.all([
       Snag.countDocuments({ projectId }),
       Snag.countDocuments({ projectId, status: 'Open' }),
+      Snag.countDocuments({ projectId, status: 'In Progress' }),
       Snag.countDocuments({ projectId, status: { $in: ['Resolved', 'Closed'] } }),
       Task.countDocuments({ projectId }),
       Task.countDocuments({ projectId, status: 'Pending' }),
@@ -267,12 +269,18 @@ async function getProjectSummary(req, res, next) {
       dueDate: { $ne: null, $lt: now },
     });
 
+    const openSnags = strictOpenSnags + inProgressSnags;
+    const pendingTasks = strictPendingTasks + inProgressTasks;
+
     const metrics = {
       totalSnags,
       openSnags,
+      strictOpenSnags,
+      inProgressSnags,
       resolvedSnags,
       totalTasks,
       pendingTasks,
+      strictPendingTasks,
       inProgressTasks,
       completedTasks,
       overdueTasks,

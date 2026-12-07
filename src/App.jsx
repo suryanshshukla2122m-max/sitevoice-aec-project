@@ -81,11 +81,14 @@ export default function App() {
   const [isInterpreting, setIsInterpreting] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
   const [hasRecentSuccess, setHasRecentSuccess] = useState(false);
+  const [lastTranscript, setLastTranscript] = useState('');
 
-  // 5. Modal Dialog States
+  // 5. Modal Dialog States (Create & Edit)
   const [isCreateSnagOpen, setIsCreateSnagOpen] = useState(false);
   const [snagModalInitialData, setSnagModalInitialData] = useState(null);
+  const [editingSnag, setEditingSnag] = useState(null);
   const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
   const [deleteModal, setDeleteModal] = useState({
     isOpen: false,
@@ -110,54 +113,68 @@ export default function App() {
   // 9. Speech Synthesis Hook (Audio playback)
   const { speak, isSpeaking, isMuted, toggleMute } = useSpeechSynthesis();
 
-  // Helper to show transient alerts
-  const notify = (message, type = 'info') => {
+  const notify = useCallback((message, type = 'info') => {
     setNotification({ message, type, id: Date.now() });
-  };
+  }, []);
 
-  const isWorker =
+  // Auto-clear notifications after 5.5s
+  useEffect(() => {
+    if (!notification) return;
+    const timer = setTimeout(() => {
+      setNotification((curr) => (curr?.id === notification.id ? null : curr));
+    }, 5500);
+    return () => clearTimeout(timer);
+  }, [notification]);
+
+  const isWorker = Boolean(
     currentUser &&
-    currentUser.role !== 'Admin' &&
-    currentUser.role !== 'Project Manager';
+      currentUser.role !== 'Admin' &&
+      currentUser.role !== 'Project Manager'
+  );
 
   // -------------------------------------------------------------
   // Load Project Data (Summary, Snags, Tasks for selected project)
   // -------------------------------------------------------------
-  const loadProjectData = useCallback(async (projectId) => {
-    if (!projectId) return;
+  const loadProjectData = useCallback(
+    async (projectId) => {
+      if (!projectId) return;
 
-    setIsLoadingSummary(true);
-    setIsLoadingSnags(true);
-    setIsLoadingTasks(true);
+      setIsLoadingSummary(true);
+      setIsLoadingSnags(true);
+      setIsLoadingTasks(true);
 
-    try {
-      const [summaryRes, snagsRes, tasksRes] = await Promise.all([
-        getProjectSummary(projectId),
-        getSnags({ projectId }),
-        getTasks({ projectId }),
-      ]);
+      try {
+        const [summaryRes, snagsRes, tasksRes] = await Promise.all([
+          getProjectSummary(projectId),
+          getSnags({ projectId }),
+          getTasks({ projectId }),
+        ]);
 
-      if (summaryRes.success) setProjectSummary(summaryRes);
-      if (snagsRes.success) setSnags(snagsRes.data || []);
-      if (tasksRes.success) setTasks(tasksRes.data || []);
-    } catch (err) {
-      notify(`Failed to fetch project data: ${err.message}`, 'error');
-    } finally {
-      setIsLoadingSummary(false);
-      setIsLoadingSnags(false);
-      setIsLoadingTasks(false);
-    }
-  }, []);
+        if (summaryRes.success) setProjectSummary(summaryRes);
+        if (snagsRes.success) setSnags(snagsRes.data || []);
+        if (tasksRes.success) setTasks(tasksRes.data || []);
+      } catch (err) {
+        notify(`Failed to fetch project data: ${err.message}`, 'error');
+      } finally {
+        setIsLoadingSummary(false);
+        setIsLoadingSnags(false);
+        setIsLoadingTasks(false);
+      }
+    },
+    [notify]
+  );
 
   // -------------------------------------------------------------
   // Load My Work (For logged-in contractor/worker)
   // -------------------------------------------------------------
   const loadMyWorkData = useCallback(async (userId = null) => {
+    if (!userId) {
+      setMyWorkTasks([]);
+      return;
+    }
     setIsLoadingMyWork(true);
     try {
-      const params = {};
-      if (userId) params.assigneeId = userId;
-      const res = await getMyWork(params);
+      const res = await getMyWork({ assigneeId: userId });
       if (res.success) {
         setMyWorkTasks(res.data || []);
       }
@@ -175,7 +192,6 @@ export default function App() {
     async function initApp() {
       setIsLoadingProjects(true);
       try {
-        // 1. Fetch current authenticated user
         let user = null;
         const authRes = await getCurrentUser().catch(() => ({ success: false }));
         if (authRes.success && authRes.user) {
@@ -183,10 +199,8 @@ export default function App() {
           setCurrentUser(user);
         } else {
           setCurrentUser(null);
-          setIsLoginModalOpen(true);
         }
 
-        // 2. Fetch projects and users list
         const [projRes, userRes] = await Promise.all([
           getProjects(),
           getUsers().catch(() => ({ success: false, data: [] })),
@@ -198,14 +212,16 @@ export default function App() {
 
         if (projRes.success && projRes.data && projRes.data.length > 0) {
           setProjects(projRes.data);
-          const defaultProj = projRes.data.find((p) => p.status === 'Active') || projRes.data[0];
+          const defaultProj =
+            projRes.data.find((p) => p.name?.includes('Skyline')) ||
+            projRes.data.find((p) => p.status === 'Active') ||
+            projRes.data[0];
           setSelectedProject(defaultProj);
           await loadProjectData(defaultProj._id);
         } else {
           notify('No projects found. Please ensure project data is initialized.', 'error');
         }
 
-        // If logged-in user is a contractor/worker, load their work & default to 'mywork' tab
         if (user && user.role !== 'Admin' && user.role !== 'Project Manager') {
           setActiveTab('mywork');
           await loadMyWorkData(user._id);
@@ -220,10 +236,10 @@ export default function App() {
     }
 
     initApp();
-  }, [loadProjectData, loadMyWorkData]);
+  }, [loadProjectData, loadMyWorkData, notify]);
 
   // -------------------------------------------------------------
-  // Handle Project Change
+  // Handle Project Change & Manual Refresh
   // -------------------------------------------------------------
   const handleSelectProject = async (project) => {
     setSelectedProject(project);
@@ -234,6 +250,15 @@ export default function App() {
     setAssistantMessage('');
     await loadProjectData(project._id);
     notify(`Switched active project to ${project.name}`, 'info');
+  };
+
+  const handleRefreshData = async () => {
+    if (!selectedProject?._id) return;
+    await Promise.all([
+      loadProjectData(selectedProject._id),
+      currentUser?._id ? loadMyWorkData(currentUser._id) : Promise.resolve(),
+    ]);
+    notify('Project records refreshed from database.', 'info');
   };
 
   // -------------------------------------------------------------
@@ -247,17 +272,19 @@ export default function App() {
         setCurrentUser(res.user);
         notify(res.message || `Logged in as ${res.user.name}`, 'success');
 
-        // Reload projects accessible by this user
         const projRes = await getProjects();
         if (projRes.success && projRes.data) {
           setProjects(projRes.data);
           if (projRes.data.length > 0) {
-            setSelectedProject(projRes.data[0]);
-            await loadProjectData(projRes.data[0]._id);
+            const preferred =
+              projRes.data.find((p) => p._id === selectedProject?._id) ||
+              projRes.data.find((p) => p.name?.includes('Skyline')) ||
+              projRes.data[0];
+            setSelectedProject(preferred);
+            await loadProjectData(preferred._id);
           }
         }
 
-        // Set role default view
         if (res.user.role !== 'Admin' && res.user.role !== 'Project Manager') {
           setActiveTab('mywork');
           await loadMyWorkData(res.user._id);
@@ -278,7 +305,6 @@ export default function App() {
         setCurrentUser(res.user);
         notify(`Switched session to ${res.user.name} (${res.user.role})`, 'success');
 
-        // Reload projects
         const projRes = await getProjects();
         if (projRes.success && projRes.data) {
           setProjects(projRes.data);
@@ -292,7 +318,6 @@ export default function App() {
           }
         }
 
-        // Set role-based tab
         if (res.user.role !== 'Admin' && res.user.role !== 'Project Manager') {
           setActiveTab('mywork');
           await loadMyWorkData(res.user._id);
@@ -308,6 +333,8 @@ export default function App() {
   const handleLogout = async () => {
     await logoutUser();
     setCurrentUser(null);
+    setMyWorkTasks([]);
+    setActiveTab('overview');
     notify('Signed out successfully.', 'info');
     setIsLoginModalOpen(true);
   };
@@ -342,6 +369,7 @@ export default function App() {
           setProjects(projRes.data);
           if (selectedProject?._id === id) {
             setSelectedProject(res.data);
+            await loadProjectData(id);
           }
         }
       }
@@ -430,6 +458,7 @@ export default function App() {
   };
 
   const handleMyWorkReportProblem = (task) => {
+    setEditingSnag(null);
     setSnagModalInitialData({
       title: `Problem on: ${task.title}`,
       location: task.projectId?.name || selectedProject?.location || '',
@@ -446,10 +475,10 @@ export default function App() {
   const handleNavigateWithFilter = (tab, filter = 'ALL', itemId = null) => {
     if (tab === 'snags') {
       setSnagInitialFilter(filter);
-      if (itemId) setSnagExpandedId(itemId);
+      setSnagExpandedId(itemId || null);
     } else if (tab === 'tasks') {
       setTaskInitialFilter(filter);
-      if (itemId) setTaskExpandedId(itemId);
+      setTaskExpandedId(itemId || null);
     }
     setActiveTab(tab);
     setSearchResults(null);
@@ -459,9 +488,10 @@ export default function App() {
   // Voice / Command Interpretation Handler
   // -------------------------------------------------------------
   const handleSendCommand = async (text) => {
-    if (!text || !text.trim()) return;
+    if (!text || !text.trim() || isInterpreting || isExecuting) return;
 
     const trimmed = text.trim();
+    setLastTranscript(trimmed);
     setIsInterpreting(true);
     setPendingAction(null);
     setHasRecentSuccess(false);
@@ -488,7 +518,6 @@ export default function App() {
       setAssistantMessage(spoken);
       speak(spoken);
 
-      // Handle Write Confirmation Requirement
       if (response.requiresConfirmation && response.pendingAction) {
         setPendingAction(response.pendingAction);
         setSearchResults(null);
@@ -496,7 +525,6 @@ export default function App() {
         setPendingAction(null);
       }
 
-      // Handle Search Queries
       if (response.intent === 'SEARCH_SNAGS' || response.intent === 'SEARCH_TASKS') {
         setSearchResults(response.results || []);
         setSearchType(response.intent);
@@ -506,7 +534,6 @@ export default function App() {
         setSearchType(null);
       }
 
-      // Handle Project Status request
       if (response.intent === 'PROJECT_STATUS') {
         setActiveTab('status');
         if (selectedProject) {
@@ -546,7 +573,7 @@ export default function App() {
   // Confirmation Handlers (Voice Action Confirmation)
   // -------------------------------------------------------------
   const handleConfirmAction = async () => {
-    if (!pendingAction) return;
+    if (!pendingAction || isExecuting) return;
 
     setIsExecuting(true);
     try {
@@ -577,7 +604,7 @@ export default function App() {
       if (pendingAction.projectId) {
         await Promise.all([
           loadProjectData(pendingAction.projectId),
-          loadMyWorkData(currentUser?._id),
+          currentUser?._id ? loadMyWorkData(currentUser._id) : Promise.resolve(),
         ]);
       }
     } catch (err) {
@@ -598,36 +625,47 @@ export default function App() {
   };
 
   // -------------------------------------------------------------
-  // Problem Creation & Status Updates
+  // Problem Creation, Editing & Status Updates
   // -------------------------------------------------------------
-  const handleCreateSnagSubmit = async (formData) => {
+  const handleCreateOrEditSnagSubmit = async (formData, editId = null) => {
     if (!selectedProject?._id) {
-      notify('Please select an active project before reporting a problem.', 'error');
+      notify('Please select an active project before saving a problem.', 'error');
       return;
     }
 
     setIsSubmittingModal(true);
     try {
-      const payload = {
-        projectId: selectedProject._id,
-        reporterId: currentUser?._id,
-        reporterName: currentUser?.name,
-        ...formData,
-      };
-
-      const res = await createSnag(payload);
-      if (res.success) {
-        notify('Problem reported successfully.', 'success');
-        setIsCreateSnagOpen(false);
-        setSnagModalInitialData(null);
-        await Promise.all([
-          loadProjectData(selectedProject._id),
-          loadMyWorkData(currentUser?._id),
-        ]);
-        setActiveTab('snags');
+      if (editId) {
+        const res = await updateSnag(editId, formData);
+        if (res.success) {
+          notify('Problem updated successfully.', 'success');
+          setIsCreateSnagOpen(false);
+          setEditingSnag(null);
+          await loadProjectData(selectedProject._id);
+        }
+      } else {
+        const payload = {
+          projectId: selectedProject._id,
+          reporterId: currentUser?._id,
+          reporterName: currentUser?.name,
+          ...formData,
+        };
+        const res = await createSnag(payload);
+        if (res.success) {
+          notify('Problem reported successfully.', 'success');
+          setIsCreateSnagOpen(false);
+          setSnagModalInitialData(null);
+          await Promise.all([
+            loadProjectData(selectedProject._id),
+            currentUser?._id ? loadMyWorkData(currentUser._id) : Promise.resolve(),
+          ]);
+          if (activeTab !== 'reported_problems') {
+            setActiveTab('snags');
+          }
+        }
       }
     } catch (err) {
-      notify(`Failed to report problem: ${err.message}`, 'error');
+      notify(`Failed to save problem: ${err.message}`, 'error');
     } finally {
       setIsSubmittingModal(false);
     }
@@ -655,33 +693,45 @@ export default function App() {
   };
 
   // -------------------------------------------------------------
-  // Task Creation & Status Updates
+  // Task Creation, Editing & Status Updates
   // -------------------------------------------------------------
-  const handleCreateTaskSubmit = async (formData) => {
+  const handleCreateOrEditTaskSubmit = async (formData, editId = null) => {
     if (!selectedProject?._id) {
-      notify('Please select an active project before creating a task.', 'error');
+      notify('Please select an active project before saving a task.', 'error');
       return;
     }
 
     setIsSubmittingModal(true);
     try {
-      const payload = {
-        projectId: selectedProject._id,
-        ...formData,
-      };
-
-      const res = await createTask(payload);
-      if (res.success) {
-        notify('Task created and assigned successfully.', 'success');
-        setIsCreateTaskOpen(false);
-        await Promise.all([
-          loadProjectData(selectedProject._id),
-          loadMyWorkData(currentUser?._id),
-        ]);
-        setActiveTab('tasks');
+      if (editId) {
+        const res = await updateTask(editId, formData);
+        if (res.success) {
+          notify('Task updated successfully.', 'success');
+          setIsCreateTaskOpen(false);
+          setEditingTask(null);
+          await Promise.all([
+            loadProjectData(selectedProject._id),
+            currentUser?._id ? loadMyWorkData(currentUser._id) : Promise.resolve(),
+          ]);
+        }
+      } else {
+        const payload = {
+          projectId: selectedProject._id,
+          ...formData,
+        };
+        const res = await createTask(payload);
+        if (res.success) {
+          notify('Task created and assigned successfully.', 'success');
+          setIsCreateTaskOpen(false);
+          await Promise.all([
+            loadProjectData(selectedProject._id),
+            currentUser?._id ? loadMyWorkData(currentUser._id) : Promise.resolve(),
+          ]);
+          setActiveTab('tasks');
+        }
       }
     } catch (err) {
-      notify(`Failed to create task: ${err.message}`, 'error');
+      notify(`Failed to save task: ${err.message}`, 'error');
     } finally {
       setIsSubmittingModal(false);
     }
@@ -694,7 +744,7 @@ export default function App() {
         notify(`Task marked as ${newStatus}`, 'success');
         await Promise.all([
           loadProjectData(selectedProject?._id),
-          loadMyWorkData(currentUser?._id),
+          currentUser?._id ? loadMyWorkData(currentUser._id) : Promise.resolve(),
         ]);
       }
     } catch (err) {
@@ -730,7 +780,7 @@ export default function App() {
       setDeleteModal({ isOpen: false, item: null, type: null, isDeleting: false });
       await Promise.all([
         loadProjectData(selectedProject?._id),
-        loadMyWorkData(currentUser?._id),
+        currentUser?._id ? loadMyWorkData(currentUser._id) : Promise.resolve(),
       ]);
     } catch (err) {
       notify(`Failed to delete ${type}: ${err.message}`, 'error');
@@ -745,7 +795,7 @@ export default function App() {
   };
 
   const handleSelectSearchResult = (item, type) => {
-    if (type === 'SEARCH_SNAGS') {
+    if (type === 'SEARCH_SNAGS' || type === 'snags') {
       handleNavigateWithFilter('snags', 'ALL', item._id);
     } else {
       handleNavigateWithFilter('tasks', 'ALL', item._id);
@@ -764,58 +814,76 @@ export default function App() {
     );
   }).length;
 
+  const openProblemsCount = snags.filter(
+    (s) => s.status === 'Open' || s.status === 'In Progress'
+  ).length;
+  const activeTasksCount = tasks.filter(
+    (t) => t.status === 'Pending' || t.status === 'In Progress'
+  ).length;
+
   return (
     <div className="sitevoice-app-shell">
-      {/* Top Header across the entire top of the application */}
-      <Header
+      {/* Left Deep Navy Full-Height Sidebar */}
+      <Sidebar
         activeTab={activeTab}
-        isMuted={isMuted}
-        onToggleMute={toggleMute}
-        onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
-        selectedProject={selectedProject}
-        projects={projects}
-        onSelectProject={handleSelectProject}
-        currentUser={currentUser}
-        onOpenLoginModal={() => setIsLoginModalOpen(true)}
-        onNavigateToProfile={() => {
-          setActiveTab('profile');
+        onTabChange={(tab) => {
+          setActiveTab(tab);
           setSearchResults(null);
         }}
+        snagCount={openProblemsCount}
+        taskCount={activeTasksCount}
+        myWorkCount={myWorkTasks.filter((t) => t.status !== 'Completed').length}
+        reportedProblemsCount={reportedProblemsCount}
+        projectCount={projects.length}
+        teamCount={users.length}
+        currentUser={currentUser}
+        selectedProject={selectedProject}
         onNavigateToHome={() => {
           setActiveTab(isWorker ? 'mywork' : 'overview');
           setSearchResults(null);
         }}
+        onOpenLoginModal={() => setIsLoginModalOpen(true)}
         onLogout={handleLogout}
-        onOpenCreateSnag={() => {
-          setSnagModalInitialData(null);
-          setIsCreateSnagOpen(true);
-        }}
-        onOpenCreateTask={!isWorker ? () => setIsCreateTaskOpen(true) : null}
+        isOpenMobile={isMobileMenuOpen}
+        onCloseMobile={() => setIsMobileMenuOpen(false)}
       />
 
-      {/* Main Body Area: Left Sidebar + Right Workspace Content */}
-      <div className="sitevoice-body-container">
-        {/* Primary Sidebar Navigation */}
-        <Sidebar
+      {/* Right Main Column: Top Header + Scrollable Workspace */}
+      <div className="sitevoice-main-column">
+        <Header
           activeTab={activeTab}
-          onTabChange={(tab) => {
-            setActiveTab(tab);
+          isMuted={isMuted}
+          onToggleMute={toggleMute}
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
+          selectedProject={selectedProject}
+          projects={projects}
+          onSelectProject={handleSelectProject}
+          onRefresh={handleRefreshData}
+          isRefreshing={isLoadingSummary || isLoadingSnags || isLoadingTasks}
+          currentUser={currentUser}
+          onOpenLoginModal={() => setIsLoginModalOpen(true)}
+          onNavigateToProfile={() => {
+            setActiveTab('profile');
             setSearchResults(null);
           }}
-          snagCount={snags.filter((s) => s.status === 'Open').length}
-          taskCount={tasks.filter((t) => t.status === 'Pending').length}
-          myWorkCount={myWorkTasks.filter((t) => t.status !== 'Completed').length}
-          reportedProblemsCount={reportedProblemsCount}
-          projectCount={projects.length}
-          teamCount={users.length}
-          currentUser={currentUser}
-          isOpenMobile={isMobileMenuOpen}
-          onCloseMobile={() => setIsMobileMenuOpen(false)}
+          onLogout={handleLogout}
+          onOpenCreateSnag={() => {
+            setEditingSnag(null);
+            setSnagModalInitialData(null);
+            setIsCreateSnagOpen(true);
+          }}
+          onOpenCreateTask={
+            !isWorker
+              ? () => {
+                  setEditingTask(null);
+                  setIsCreateTaskOpen(true);
+                }
+              : null
+          }
         />
 
-        {/* Main Content Area (Occupies all remaining screen width) */}
         <main className="sitevoice-workspace">
-          {/* Notification Alert (transient banner) */}
+          {/* Transient System Notification */}
           {notification && (
             <div className={`clean-alert-toast ${notification.type}`} role="status">
               <span>{notification.message}</span>
@@ -830,20 +898,22 @@ export default function App() {
             </div>
           )}
 
-          {/* Search Results (When user issued a search query) */}
+          {/* Voice Search Results Overlay View */}
           {searchResults !== null ? (
-            <SearchResults
-              results={searchResults}
-              searchType={searchType}
-              querySummary={searchSummary}
-              onClear={handleClearSearch}
-              onSelectResult={handleSelectSearchResult}
-            />
+            <div className="workspace-content-container">
+              <SearchResults
+                results={searchResults}
+                searchType={searchType}
+                querySummary={searchSummary}
+                onClear={handleClearSearch}
+                onSelectResult={handleSelectSearchResult}
+              />
+            </div>
           ) : (
             <>
               {/* Active Tab: MY WORK (Contractor / Worker Panel) */}
               {activeTab === 'mywork' && (
-                <div className="registry-tab-layout">
+                <div className="workspace-content-container">
                   <MyWorkView
                     tasks={myWorkTasks}
                     isLoading={isLoadingMyWork}
@@ -855,58 +925,66 @@ export default function App() {
                 </div>
               )}
 
-              {/* Active Tab: OVERVIEW (Dashboard with voice bar & metrics) */}
+              {/* Active Tab: DASHBOARD (Hero Voice Panel + KPIs + Recent Activity) */}
               {activeTab === 'overview' && (
                 <div className="overview-page-layout">
                   <VoiceCommandPanel
                     isListening={isListening}
                     interimTranscript={interimTranscript}
+                    lastTranscript={lastTranscript}
                     onStartListening={startListening}
                     onStopListening={stopListening}
                     isInterpreting={isInterpreting}
+                    isExecuting={isExecuting}
                     onSendCommand={handleSendCommand}
                     isVoiceSupported={isVoiceSupported}
                     voiceError={voiceError}
                     hasPendingAction={!!pendingAction}
                     hasRecentSuccess={hasRecentSuccess}
-                  />
-
-                  {/* Non-modal Voice Feedback */}
-                  {!pendingAction && (interpretation || assistantMessage) && (
-                    <div className="voice-inline-feedback">
-                      {interpretation ? (
-                        <InterpretationCard interpretation={interpretation} />
-                      ) : (
-                        <AssistantResponse
-                          message={assistantMessage}
-                          onReplay={(msg) => speak(msg)}
-                          isSpeaking={isSpeaking}
-                        />
-                      )}
-                    </div>
-                  )}
-
-                  {/* Four Overview Metrics & Recent Activity */}
-                  <ProjectOverview
-                    summary={projectSummary}
-                    snags={snags}
-                    tasks={tasks}
-                    isLoading={isLoadingSummary}
-                    onNavigate={handleNavigateWithFilter}
+                    currentUser={currentUser}
                     projectName={selectedProject?.name}
+                    projectCode={selectedProject?.code}
+                    projectLocation={selectedProject?.location}
                   />
+
+                  <div className="workspace-content-container">
+                    {/* Non-modal Voice Interpretation / Response Feedback */}
+                    {!pendingAction && (interpretation || assistantMessage) && (
+                      <div className="voice-inline-feedback">
+                        {interpretation ? (
+                          <InterpretationCard interpretation={interpretation} />
+                        ) : (
+                          <AssistantResponse
+                            message={assistantMessage}
+                            onReplay={(msg) => speak(msg)}
+                            isSpeaking={isSpeaking}
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {/* Four Overview Metrics & Two-Column Recent Activity */}
+                    <ProjectOverview
+                      summary={projectSummary}
+                      snags={snags}
+                      tasks={tasks}
+                      isLoading={isLoadingSummary}
+                      onNavigate={handleNavigateWithFilter}
+                    />
+                  </div>
                 </div>
               )}
 
               {/* Active Tab: PROBLEMS I REPORTED (Worker / Contractor Panel) */}
               {activeTab === 'reported_problems' && (
-                <div className="registry-tab-layout">
+                <div className="workspace-content-container">
                   <ReportedProblemsView
                     snags={snags}
                     currentUser={currentUser}
                     selectedProject={selectedProject}
                     isLoading={isLoadingSnags}
                     onOpenReportProblem={() => {
+                      setEditingSnag(null);
                       setSnagModalInitialData(null);
                       setIsCreateSnagOpen(true);
                     }}
@@ -917,7 +995,7 @@ export default function App() {
 
               {/* Active Tab: USER PROFILE */}
               {activeTab === 'profile' && (
-                <div className="registry-tab-layout">
+                <div className="workspace-content-container">
                   <UserProfileView
                     currentUser={currentUser}
                     projects={projects}
@@ -927,9 +1005,9 @@ export default function App() {
                 </div>
               )}
 
-              {/* Active Tab: CONSTRUCTION PROJECTS (Multi-Project View) */}
+              {/* Active Tab: CONSTRUCTION PROJECTS */}
               {activeTab === 'projects' && (
-                <div className="registry-tab-layout">
+                <div className="workspace-content-container">
                   <ProjectManagementView
                     projects={projects}
                     isLoading={isLoadingProjects}
@@ -947,18 +1025,26 @@ export default function App() {
                 </div>
               )}
 
-              {/* Active Tab: PROBLEMS (Snags) */}
+              {/* Active Tab: PROBLEMS (SNAGS) */}
               {activeTab === 'snags' && (
-                <div className="registry-tab-layout">
+                <div className="workspace-content-container">
                   <SnagList
                     snags={snags}
                     isLoading={isLoadingSnags}
                     onOpenCreate={() => {
+                      setEditingSnag(null);
+                      setSnagModalInitialData(null);
+                      setIsCreateSnagOpen(true);
+                    }}
+                    onEditSnag={(snag) => {
+                      setEditingSnag(snag);
                       setSnagModalInitialData(null);
                       setIsCreateSnagOpen(true);
                     }}
                     onUpdateStatus={handleUpdateSnagStatus}
                     onDeleteSnag={handleDeleteSnag}
+                    canDelete={!isWorker}
+                    canEdit={!isWorker}
                     initialFilter={snagInitialFilter}
                     initialExpandedId={snagExpandedId}
                     projectName={selectedProject?.name}
@@ -966,26 +1052,38 @@ export default function App() {
                 </div>
               )}
 
-              {/* Active Tab: TASKS */}
+              {/* Active Tab: WORK TO DO (TASKS) */}
               {activeTab === 'tasks' && (
-                <div className="registry-tab-layout">
+                <div className="workspace-content-container">
                   <TaskList
                     tasks={tasks}
                     isLoading={isLoadingTasks}
-                    onOpenCreate={!isWorker ? () => setIsCreateTaskOpen(true) : null}
+                    onOpenCreate={
+                      !isWorker
+                        ? () => {
+                            setEditingTask(null);
+                            setIsCreateTaskOpen(true);
+                          }
+                        : null
+                    }
+                    onEditTask={(task) => {
+                      setEditingTask(task);
+                      setIsCreateTaskOpen(true);
+                    }}
                     onUpdateStatus={handleUpdateTaskStatus}
                     onDeleteTask={handleDeleteTask}
                     initialFilter={taskInitialFilter}
                     initialExpandedId={taskExpandedId}
                     projectName={selectedProject?.name}
                     canDelete={!isWorker}
+                    canEdit={!isWorker}
                   />
                 </div>
               )}
 
               {/* Active Tab: TEAM & CONTRACTORS */}
               {activeTab === 'team' && (
-                <div className="registry-tab-layout">
+                <div className="workspace-content-container">
                   <TeamManagementView
                     users={users}
                     projects={projects}
@@ -997,9 +1095,9 @@ export default function App() {
                 </div>
               )}
 
-              {/* Active Tab: PROJECT STATUS */}
+              {/* Active Tab: PROJECT SUMMARY */}
               {activeTab === 'status' && (
-                <div className="registry-tab-layout">
+                <div className="workspace-content-container">
                   <ProjectStatusView
                     project={selectedProject}
                     summary={projectSummary}
@@ -1026,27 +1124,33 @@ export default function App() {
         />
       )}
 
-      {/* Manual Report Problem Modal Form */}
+      {/* Manual Report / Edit Problem Modal Form */}
       <CreateSnagModal
         isOpen={isCreateSnagOpen}
         onClose={() => {
           setIsCreateSnagOpen(false);
           setSnagModalInitialData(null);
+          setEditingSnag(null);
         }}
-        onSubmit={handleCreateSnagSubmit}
+        onSubmit={handleCreateOrEditSnagSubmit}
         users={users}
         projectName={selectedProject?.name}
         initialData={snagModalInitialData}
+        editingSnag={editingSnag}
         isSubmitting={isSubmittingModal}
       />
 
-      {/* Manual Create Task Modal Form */}
+      {/* Manual Create / Edit Task Modal Form */}
       <CreateTaskModal
         isOpen={isCreateTaskOpen}
-        onClose={() => setIsCreateTaskOpen(false)}
-        onSubmit={handleCreateTaskSubmit}
+        onClose={() => {
+          setIsCreateTaskOpen(false);
+          setEditingTask(null);
+        }}
+        onSubmit={handleCreateOrEditTaskSubmit}
         users={users}
         projectName={selectedProject?.name}
+        editingTask={editingTask}
         isSubmitting={isSubmittingModal}
       />
 
@@ -1058,7 +1162,7 @@ export default function App() {
         }
         onConfirm={handleConfirmDelete}
         title={deleteModal.item?.title || ''}
-        itemType={deleteModal.type || 'item'}
+        itemType={deleteModal.type === 'snag' ? 'problem' : deleteModal.type || 'item'}
         isDeleting={deleteModal.isDeleting}
       />
 

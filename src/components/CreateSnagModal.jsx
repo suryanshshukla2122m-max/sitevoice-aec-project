@@ -8,6 +8,7 @@ export function CreateSnagModal({
   users = [],
   projectName = '',
   initialData = null,
+  editingSnag = null,
   isSubmitting = false,
 }) {
   const [title, setTitle] = useState('');
@@ -17,24 +18,28 @@ export function CreateSnagModal({
   const [description, setDescription] = useState('');
   const [validationError, setValidationError] = useState('');
 
+  const isEditMode = Boolean(editingSnag);
+
   useEffect(() => {
     if (isOpen) {
-      setTitle(initialData?.title || '');
-      setLocation(initialData?.location || '');
-      setPriority(initialData?.priority || 'Medium');
-      // Set contractor
-      if (initialData?.assigneeId) {
-        setAssigneeId(initialData.assigneeId);
+      const source = editingSnag || initialData;
+      setTitle(source?.title || '');
+      setLocation(source?.location || '');
+      setPriority(source?.priority || 'Medium');
+
+      const sourceAssigneeId = source?.assigneeId?._id || source?.assigneeId;
+      if (sourceAssigneeId) {
+        setAssigneeId(sourceAssigneeId);
       } else if (users.length > 0) {
-        const defaultContractor = users.find(u => u.role?.toLowerCase().includes('contractor')) || users[0];
+        const defaultContractor =
+          users.find((u) => u.role?.toLowerCase().includes('contractor')) || users[0];
         setAssigneeId(defaultContractor._id);
       }
-      setDescription(initialData?.description || '');
+      setDescription(source?.description || '');
       setValidationError('');
     }
-  }, [isOpen, users, initialData]);
+  }, [isOpen, users, initialData, editingSnag]);
 
-  // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && !isSubmitting && isOpen) {
@@ -54,7 +59,7 @@ export function CreateSnagModal({
       return;
     }
     if (!location.trim()) {
-      setValidationError('Location is required (e.g. Master bedroom, 2nd Floor Corridor).');
+      setValidationError('Location is required (e.g. Master bathroom, 2nd Floor Corridor).');
       return;
     }
     if (!assigneeId) {
@@ -63,16 +68,26 @@ export function CreateSnagModal({
     }
 
     setValidationError('');
-    onSubmit({
-      title: title.trim(),
-      location: location.trim(),
-      priority,
-      assigneeId,
-      description: description.trim(),
-    });
+    onSubmit(
+      {
+        title: title.trim(),
+        location: location.trim(),
+        priority,
+        assigneeId,
+        description: description.trim(),
+      },
+      editingSnag?._id || null
+    );
   };
 
-  const commonLocations = ['Master bedroom', 'Kitchen', 'Living Room', '2nd Floor Corridor', 'Electrical Room', 'Balcony'];
+  const commonLocations = [
+    'Master Bathroom',
+    'Kitchen',
+    'Living Room',
+    '2nd Floor Corridor',
+    'Electrical Room',
+    'Balcony',
+  ];
 
   return (
     <div
@@ -91,10 +106,12 @@ export function CreateSnagModal({
         <div className="modal-header">
           <div>
             <h2 id="modal-snag-title" className="modal-title">
-              Report a Problem
+              {isEditMode ? 'Edit Problem' : 'Report a Problem'}
             </h2>
             <p className="modal-subtitle">
-              Record a site problem for {projectName || 'Skyline Residence'}
+              {isEditMode
+                ? `Update problem details for ${projectName || 'Active Project'}`
+                : `Record a site problem for ${projectName || 'Active Project'}`}
             </p>
           </div>
           <button
@@ -111,7 +128,7 @@ export function CreateSnagModal({
         <form onSubmit={handleSubmit} className="modal-form-body">
           {validationError && (
             <div className="form-error-banner" role="alert">
-              <AlertCircle size={15} />
+              <AlertCircle size={15} aria-hidden="true" />
               <span>{validationError}</span>
             </div>
           )}
@@ -124,7 +141,7 @@ export function CreateSnagModal({
               id="snag-title"
               type="text"
               className="form-text-input"
-              placeholder="e.g. Cracked bathroom tile, Door not closing properly"
+              placeholder="e.g. Cracked ceramic floor tiles near entrance"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               disabled={isSubmitting}
@@ -135,20 +152,20 @@ export function CreateSnagModal({
 
           <div className="form-field-group">
             <label htmlFor="snag-location" className="form-field-label">
-              Location <span className="field-required">*</span>
+              Site Location <span className="field-required">*</span>
             </label>
             <input
               id="snag-location"
               type="text"
               className="form-text-input"
-              placeholder="e.g. Master bedroom, Unit 402, Roof Deck"
+              placeholder="e.g. Master Bathroom, Floor 4"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               disabled={isSubmitting}
               required
             />
             <div className="form-quick-chips">
-              <span className="chips-label">Quick select:</span>
+              <span className="chips-label">Common:</span>
               {commonLocations.map((loc) => (
                 <button
                   key={loc}
@@ -175,16 +192,16 @@ export function CreateSnagModal({
                 onChange={(e) => setPriority(e.target.value)}
                 disabled={isSubmitting}
               >
-                <option value="Critical">Critical (Immediate action)</option>
-                <option value="High">High (Urgent inspection)</option>
-                <option value="Medium">Medium (Standard)</option>
-                <option value="Low">Low (Minor finish)</option>
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
               </select>
             </div>
 
             <div className="form-field-group">
               <label htmlFor="snag-assignee" className="form-field-label">
-                Contractor <span className="field-required">*</span>
+                Assigned Contractor <span className="field-required">*</span>
               </label>
               <select
                 id="snag-assignee"
@@ -206,13 +223,13 @@ export function CreateSnagModal({
 
           <div className="form-field-group">
             <label htmlFor="snag-description" className="form-field-label">
-              Additional Details
+              Problem Details
             </label>
             <textarea
               id="snag-description"
               className="form-textarea-input"
               rows={3}
-              placeholder="Add any helpful details or instructions for resolving this problem…"
+              placeholder="Describe the issue, affected area, or required repair…"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               disabled={isSubmitting}
@@ -235,9 +252,11 @@ export function CreateSnagModal({
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>Saving Problem…</span>
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                  <span>{isEditMode ? 'Updating…' : 'Saving Problem…'}</span>
                 </>
+              ) : isEditMode ? (
+                'Save Changes'
               ) : (
                 'Report Problem'
               )}

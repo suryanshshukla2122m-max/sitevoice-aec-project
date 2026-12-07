@@ -14,6 +14,7 @@ import {
   Search,
   Filter,
 } from 'lucide-react';
+import DeleteConfirmModal from './DeleteConfirmModal';
 
 export function ProjectManagementView({
   projects = [],
@@ -30,6 +31,8 @@ export function ProjectManagementView({
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProject, setEditingProject] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form states
@@ -246,13 +249,7 @@ export function ProjectManagementView({
                         title="Delete Project"
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (
-                            window.confirm(
-                              `Are you sure you want to delete project "${project.name}" and all its records?`
-                            )
-                          ) {
-                            onDeleteProject(project._id);
-                          }
+                          setDeleteTarget(project);
                         }}
                       >
                         <Trash2 size={14} />
@@ -461,6 +458,25 @@ export function ProjectManagementView({
           </div>
         </div>
       )}
+
+      {/* Delete Project Confirmation Modal */}
+      <DeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => !isDeleting && setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setIsDeleting(true);
+          try {
+            await onDeleteProject(deleteTarget._id);
+            setDeleteTarget(null);
+          } finally {
+            setIsDeleting(false);
+          }
+        }}
+        title={deleteTarget?.name || ''}
+        itemType="Project"
+        isDeleting={isDeleting}
+      />
     </div>
   );
 }

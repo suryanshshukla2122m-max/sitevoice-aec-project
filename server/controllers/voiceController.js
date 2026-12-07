@@ -590,17 +590,21 @@ async function interpretVoice(req, res, next) {
       const filter = projectId ? { projectId } : {};
       const [
         totalSnags,
-        openSnags,
+        strictOpenSnags,
+        inProgressSnags,
         resolvedSnags,
         totalTasks,
-        pendingTasks,
+        strictPendingTasks,
+        inProgressTasks,
         completedTasks,
       ] = await Promise.all([
         Snag.countDocuments(filter),
         Snag.countDocuments({ ...filter, status: 'Open' }),
+        Snag.countDocuments({ ...filter, status: 'In Progress' }),
         Snag.countDocuments({ ...filter, status: { $in: ['Resolved', 'Closed'] } }),
         Task.countDocuments(filter),
         Task.countDocuments({ ...filter, status: 'Pending' }),
+        Task.countDocuments({ ...filter, status: 'In Progress' }),
         Task.countDocuments({ ...filter, status: 'Completed' }),
       ]);
 
@@ -611,17 +615,24 @@ async function interpretVoice(req, res, next) {
         dueDate: { $ne: null, $lt: now },
       });
 
+      const openSnags = strictOpenSnags + inProgressSnags;
+      const pendingTasks = strictPendingTasks + inProgressTasks;
+
       const metrics = {
         totalSnags,
         openSnags,
+        strictOpenSnags,
+        inProgressSnags,
         resolvedSnags,
         totalTasks,
         pendingTasks,
+        strictPendingTasks,
+        inProgressTasks,
         completedTasks,
         overdueTasks,
       };
 
-      const spoken = `Project status for ${projectName}: There are ${totalSnags} total problems with ${openSnags} currently open. You have ${totalTasks} total tasks with ${pendingTasks} pending.`;
+      const spoken = `Project status for ${projectName}: There are ${totalSnags} total problems with ${openSnags} open and ${resolvedSnags} resolved. You have ${totalTasks} total tasks with ${pendingTasks} pending and ${overdueTasks} overdue.`;
 
       return res.status(200).json({
         success: true,

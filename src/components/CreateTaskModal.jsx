@@ -7,6 +7,7 @@ export function CreateTaskModal({
   onSubmit,
   users = [],
   projectName = '',
+  editingTask = null,
   isSubmitting = false,
 }) {
   const [title, setTitle] = useState('');
@@ -17,7 +18,8 @@ export function CreateTaskModal({
   const [description, setDescription] = useState('');
   const [validationError, setValidationError] = useState('');
 
-  // Default due date to tomorrow formatted YYYY-MM-DD
+  const isEditMode = Boolean(editingTask);
+
   const getTomorrowString = () => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
@@ -26,20 +28,38 @@ export function CreateTaskModal({
 
   useEffect(() => {
     if (isOpen) {
-      setTitle('');
-      setDueDate(getTomorrowString());
-      setPriority('Medium');
-      setInstructions('');
-      if (users.length > 0) {
-        const defaultEngineer = users.find(u => u.role?.toLowerCase().includes('engineer') || u.role?.toLowerCase().includes('manager')) || users[0];
-        setAssigneeId(defaultEngineer._id);
+      if (editingTask) {
+        setTitle(editingTask.title || '');
+        setDueDate(
+          editingTask.dueDate
+            ? new Date(editingTask.dueDate).toISOString().split('T')[0]
+            : ''
+        );
+        setPriority(editingTask.priority || 'Medium');
+        setInstructions(editingTask.instructions || '');
+        setDescription(editingTask.description || '');
+        const assigned = editingTask.assigneeId?._id || editingTask.assigneeId || '';
+        setAssigneeId(assigned);
+      } else {
+        setTitle('');
+        setDueDate(getTomorrowString());
+        setPriority('Medium');
+        setInstructions('');
+        if (users.length > 0) {
+          const defaultEngineer =
+            users.find(
+              (u) =>
+                u.role?.toLowerCase().includes('engineer') ||
+                u.role?.toLowerCase().includes('manager')
+            ) || users[0];
+          setAssigneeId(defaultEngineer._id);
+        }
+        setDescription('');
       }
-      setDescription('');
       setValidationError('');
     }
-  }, [isOpen, users]);
+  }, [isOpen, users, editingTask]);
 
-  // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && !isSubmitting && isOpen) {
@@ -64,15 +84,18 @@ export function CreateTaskModal({
     }
 
     setValidationError('');
-    onSubmit({
+    const payload = {
       title: title.trim(),
       dueDate: dueDate ? new Date(dueDate).toISOString() : null,
       assigneeId,
       priority,
       instructions: instructions.trim(),
       description: description.trim(),
-      status: 'Pending',
-    });
+    };
+    if (!isEditMode) {
+      payload.status = 'Pending';
+    }
+    onSubmit(payload, editingTask?._id || null);
   };
 
   return (
@@ -92,10 +115,12 @@ export function CreateTaskModal({
         <div className="modal-header">
           <div>
             <h2 id="modal-task-title" className="modal-title">
-              Create Task
+              {isEditMode ? 'Edit Task' : 'Create Task'}
             </h2>
             <p className="modal-subtitle">
-              Assign work and set a deadline for {projectName || 'Skyline Residence'}
+              {isEditMode
+                ? `Update work assignment for ${projectName || 'Active Project'}`
+                : `Assign work and set a deadline for ${projectName || 'Active Project'}`}
             </p>
           </div>
           <button
@@ -112,7 +137,7 @@ export function CreateTaskModal({
         <form onSubmit={handleSubmit} className="modal-form-body">
           {validationError && (
             <div className="form-error-banner" role="alert">
-              <AlertCircle size={15} />
+              <AlertCircle size={15} aria-hidden="true" />
               <span>{validationError}</span>
             </div>
           )}
@@ -212,7 +237,7 @@ export function CreateTaskModal({
               id="task-instructions"
               className="form-textarea-input"
               rows={2}
-              placeholder="e.g. Laser tolerance ±2mm, check 5-bar hydrostatic pressure holding for 4 hours…"
+              placeholder="e.g. Laser tolerance ±2mm, check 5-bar hydrostatic pressure holding…"
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
               disabled={isSubmitting}
@@ -235,9 +260,11 @@ export function CreateTaskModal({
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>Saving Task…</span>
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                  <span>{isEditMode ? 'Updating…' : 'Saving Task…'}</span>
                 </>
+              ) : isEditMode ? (
+                'Save Changes'
               ) : (
                 'Create Task'
               )}

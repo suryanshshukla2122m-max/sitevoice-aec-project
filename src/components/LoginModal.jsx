@@ -150,7 +150,7 @@ export function LoginModal({
               <input
                 type="password"
                 required
-                placeholder="Default: admin123 / pm123 / contractor123"
+                placeholder="Default: admin123 / pm123 / password123"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="form-input has-icon"

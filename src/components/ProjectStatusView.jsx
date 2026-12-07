@@ -1,14 +1,14 @@
 import React from 'react';
 import {
-  Activity,
   AlertTriangle,
-  Clock,
   Building2,
   MapPin,
   Users,
   CheckCircle2,
-  Calendar,
+  UserCheck,
+  Wallet,
 } from 'lucide-react';
+import StatusBadge from './StatusBadge';
 
 export function ProjectStatusView({ project, summary, snags = [], tasks = [], isLoading }) {
   const now = new Date();
@@ -16,23 +16,35 @@ export function ProjectStatusView({ project, summary, snags = [], tasks = [], is
     (t) => t.status !== 'Completed' && t.dueDate && new Date(t.dueDate) < now
   ).length;
 
-  const metrics = summary?.metrics || {
-    totalSnags: snags.length || 0,
-    openSnags: snags.filter((s) => s.status === 'Open').length || 0,
-    resolvedSnags: snags.filter((s) => ['Resolved', 'Closed'].includes(s.status)).length || 0,
-    totalTasks: tasks.length || 0,
-    pendingTasks: tasks.filter((t) => t.status === 'Pending').length || 0,
-    completedTasks: tasks.filter((t) => t.status === 'Completed').length || 0,
-    overdueTasks: calculatedOverdue,
+  const fallbackOpenOnly = snags.filter((s) => s.status === 'Open').length;
+  const fallbackInProgressSnags = snags.filter((s) => s.status === 'In Progress').length;
+  const fallbackResolved = snags.filter((s) => ['Resolved', 'Closed'].includes(s.status)).length;
+  const fallbackPendingOnly = tasks.filter((t) => t.status === 'Pending').length;
+  const fallbackInProgressTasks = tasks.filter((t) => t.status === 'In Progress').length;
+  const fallbackCompleted = tasks.filter((t) => t.status === 'Completed').length;
+
+  const m = summary?.metrics;
+  const metrics = {
+    totalSnags: m?.totalSnags ?? snags.length,
+    openSnags: m?.openSnags ?? (fallbackOpenOnly + fallbackInProgressSnags),
+    strictOpenSnags: m?.strictOpenSnags ?? fallbackOpenOnly,
+    inProgressSnags: m?.inProgressSnags ?? fallbackInProgressSnags,
+    resolvedSnags: m?.resolvedSnags ?? fallbackResolved,
+    totalTasks: m?.totalTasks ?? tasks.length,
+    pendingTasks: m?.pendingTasks ?? (fallbackPendingOnly + fallbackInProgressTasks),
+    strictPendingTasks: m?.strictPendingTasks ?? fallbackPendingOnly,
+    inProgressTasks: m?.inProgressTasks ?? fallbackInProgressTasks,
+    completedTasks: m?.completedTasks ?? fallbackCompleted,
+    overdueTasks: m?.overdueTasks ?? calculatedOverdue,
   };
 
-  const overdueCount = metrics.overdueTasks !== undefined ? metrics.overdueTasks : calculatedOverdue;
+  const activeProject = summary?.project || project;
   const team = summary?.team || [];
 
   const snagResolutionRate =
     metrics.totalSnags > 0
       ? Math.round((metrics.resolvedSnags / metrics.totalSnags) * 100)
-      : 100;
+      : 0;
 
   const taskCompletionRate =
     metrics.totalTasks > 0
@@ -40,56 +52,115 @@ export function ProjectStatusView({ project, summary, snags = [], tasks = [], is
       : 0;
 
   return (
-    <div className="registry-page-view" role="region" aria-label="Project Status">
-      {/* Top Header */}
+    <div className="registry-page-view" role="region" aria-label="Project Summary">
+      {/* Page Header */}
       <div className="registry-page-header">
         <div>
-          <h1 className="registry-main-title">Project Status</h1>
+          <h1 className="registry-main-title">Project Summary</h1>
           <p className="registry-main-subtitle">
-            Summary of project progress, problem resolutions, and contractor workloads for {project?.name || 'Skyline Residence'}
+            Live project overview, problem resolution, task completion, and team workload
           </p>
         </div>
-        {project && (
+        {activeProject && (
           <div className="status-header-meta">
             <span className="project-badge-large">
-              <Building2 size={14} />
-              <span>{project.code || 'SKY-204'}</span>
+              <Building2 size={14} aria-hidden="true" />
+              <span>{activeProject.code || 'PRJ'}</span>
             </span>
           </div>
         )}
       </div>
 
-      {/* Health Breakdown Cards */}
+      {/* Project Information Card */}
+      {activeProject && (
+        <div className="project-summary-info-card">
+          <div className="summary-info-top">
+            <div>
+              <div className="summary-info-title-row">
+                <h2 className="summary-project-name">{activeProject.name}</h2>
+                {activeProject.status && (
+                  <StatusBadge status={activeProject.status} type="status" />
+                )}
+              </div>
+              {activeProject.fullName && activeProject.fullName !== activeProject.name && (
+                <p className="summary-project-fullname">{activeProject.fullName}</p>
+              )}
+            </div>
+            {activeProject.code && (
+              <span className="summary-code-mono">{activeProject.code}</span>
+            )}
+          </div>
+
+          {activeProject.description && (
+            <p className="summary-project-desc">{activeProject.description}</p>
+          )}
+
+          <div className="summary-meta-strip">
+            {activeProject.location && (
+              <div className="summary-meta-item">
+                <MapPin size={14} aria-hidden="true" />
+                <span>{activeProject.location}</span>
+              </div>
+            )}
+            {activeProject.managerId?.name && (
+              <div className="summary-meta-item">
+                <UserCheck size={14} aria-hidden="true" />
+                <span>Manager: {activeProject.managerId.name}</span>
+              </div>
+            )}
+            {activeProject.budget && (
+              <div className="summary-meta-item">
+                <Wallet size={14} aria-hidden="true" />
+                <span>Budget: {activeProject.budget}</span>
+              </div>
+            )}
+            <div className="summary-meta-item">
+              <Users size={14} aria-hidden="true" />
+              <span>{team.length} Registered Team Members</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Progress & Metrics Breakdown */}
       <div className="status-metrics-row">
         {/* Problems Breakdown */}
         <div className="status-health-card">
           <div className="health-header">
             <div className="health-title-group">
-              <AlertTriangle size={16} className="health-icon amber" />
-              <span className="health-title">Problem Resolution Rate</span>
+              <AlertTriangle size={16} className="health-icon amber" aria-hidden="true" />
+              <span className="health-title">Problem Resolution</span>
             </div>
-            <span className="health-rate">{snagResolutionRate}%</span>
+            <span className="health-rate">
+              {metrics.totalSnags > 0 ? `${snagResolutionRate}%` : '—'}
+            </span>
           </div>
 
-          <div className="progress-bar-track">
-            <div
-              className="progress-bar-fill fill-amber"
-              style={{ width: `${snagResolutionRate}%` }}
-            />
-          </div>
+          {metrics.totalSnags > 0 && (
+            <div className="progress-bar-track">
+              <div
+                className="progress-bar-fill fill-amber"
+                style={{ width: `${snagResolutionRate}%` }}
+              />
+            </div>
+          )}
 
-          <div className="breakdown-stats">
+          <div className="breakdown-stats four-col">
             <div className="stat-item">
-              <span className="stat-label">Total Problems</span>
-              <span className="stat-val">{metrics.totalSnags}</span>
+              <span className="stat-label">Total</span>
+              <span className="stat-val">{isLoading ? '—' : metrics.totalSnags}</span>
             </div>
             <div className="stat-item">
               <span className="stat-label">Open</span>
-              <span className="stat-val accent-amber">{metrics.openSnags}</span>
+              <span className="stat-val accent-amber">{isLoading ? '—' : metrics.openSnags}</span>
+            </div>
+            <div className="stat-item">
+              <span className="stat-label">In Progress</span>
+              <span className="stat-val">{isLoading ? '—' : metrics.inProgressSnags}</span>
             </div>
             <div className="stat-item">
               <span className="stat-label">Resolved</span>
-              <span className="stat-val accent-green">{metrics.resolvedSnags}</span>
+              <span className="stat-val accent-green">{isLoading ? '—' : metrics.resolvedSnags}</span>
             </div>
           </div>
         </div>
@@ -98,43 +169,51 @@ export function ProjectStatusView({ project, summary, snags = [], tasks = [], is
         <div className="status-health-card">
           <div className="health-header">
             <div className="health-title-group">
-              <CheckCircle2 size={16} className="health-icon green" />
-              <span className="health-title">Task Completion Rate</span>
+              <CheckCircle2 size={16} className="health-icon green" aria-hidden="true" />
+              <span className="health-title">Task Completion</span>
             </div>
-            <span className="health-rate">{taskCompletionRate}%</span>
+            <span className="health-rate">
+              {metrics.totalTasks > 0 ? `${taskCompletionRate}%` : '—'}
+            </span>
           </div>
 
-          <div className="progress-bar-track">
-            <div
-              className="progress-bar-fill fill-cyan"
-              style={{ width: `${taskCompletionRate}%` }}
-            />
-          </div>
+          {metrics.totalTasks > 0 && (
+            <div className="progress-bar-track">
+              <div
+                className="progress-bar-fill fill-blue"
+                style={{ width: `${taskCompletionRate}%` }}
+              />
+            </div>
+          )}
 
-          <div className="breakdown-stats">
+          <div className="breakdown-stats four-col">
             <div className="stat-item">
-              <span className="stat-label">Total Tasks</span>
-              <span className="stat-val">{metrics.totalTasks}</span>
+              <span className="stat-label">Total</span>
+              <span className="stat-val">{isLoading ? '—' : metrics.totalTasks}</span>
             </div>
             <div className="stat-item">
               <span className="stat-label">Pending</span>
-              <span className="stat-val accent-cyan">{metrics.pendingTasks}</span>
+              <span className="stat-val accent-cyan">{isLoading ? '—' : metrics.pendingTasks}</span>
+            </div>
+            <div className="stat-item">
+              <span className="stat-label">Completed</span>
+              <span className="stat-val accent-green">{isLoading ? '—' : metrics.completedTasks}</span>
             </div>
             <div className="stat-item">
               <span className="stat-label">Overdue</span>
-              <span className={`stat-val ${overdueCount > 0 ? 'accent-rose' : ''}`}>
-                {overdueCount}
+              <span className={`stat-val ${metrics.overdueTasks > 0 ? 'accent-rose' : ''}`}>
+                {isLoading ? '—' : metrics.overdueTasks}
               </span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Team / Contractor List */}
+      {/* Team / Contractor Workload Table */}
       <div className="status-section-block">
         <div className="section-header-row">
           <div className="section-title-wrap">
-            <Users size={16} className="section-icon" />
+            <Users size={16} className="section-icon" aria-hidden="true" />
             <h2 className="status-section-heading">Contractors & Site Team</h2>
           </div>
           <span className="section-badge-counter">{team.length} Registered</span>
@@ -144,8 +223,9 @@ export function ProjectStatusView({ project, summary, snags = [], tasks = [], is
           <table className="clean-data-table">
             <thead>
               <tr>
-                <th className="th-assignee">Contractor / Name</th>
+                <th className="th-assignee">Team Member / Contractor</th>
                 <th className="th-title">Role</th>
+                <th className="th-loc">Company</th>
                 <th className="th-prio">Assigned Problems</th>
                 <th className="th-status">Assigned Tasks</th>
               </tr>
@@ -153,8 +233,8 @@ export function ProjectStatusView({ project, summary, snags = [], tasks = [], is
             <tbody>
               {team.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="table-empty-msg">
-                    No trade contractors registered for this project.
+                  <td colSpan={5} className="table-empty-msg">
+                    No contractors or team members registered for this project.
                   </td>
                 </tr>
               ) : (
@@ -173,6 +253,9 @@ export function ProjectStatusView({ project, summary, snags = [], tasks = [], is
                       </td>
                       <td className="cell-title">
                         <span className="role-tag">{member.role}</span>
+                      </td>
+                      <td className="cell-loc">
+                        <span className="loc-text">{member.company || '—'}</span>
                       </td>
                       <td className="cell-prio">
                         <span className={`count-tag ${assignedSnagCount > 0 ? 'has-count' : ''}`}>

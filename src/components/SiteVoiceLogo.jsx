@@ -2,48 +2,47 @@ import React from 'react';
 
 /**
  * SiteVoice AEC Custom Brand Logo
- * Concept: Voice/Communication (sound modulation pillars) + Construction/Building (architectural frame & datum)
- * Colors: Primary Soft Slate Blue (#526581) with subtle Muted Warm Amber accent (#D69A3A)
+ * Architectural skyline + acoustic soundwave bars with warm construction amber accent.
+ * Supports "dark" (for deep navy sidebar) and "light" (for white modals/headers) variants.
  */
-export function SiteVoiceLogoIcon({ size = 22, className = '' }) {
+export function SiteVoiceLogoIcon({ size = 28, variant = 'dark', className = '' }) {
+  const isDark = variant === 'dark';
+  const primaryColor = isDark ? '#F59E0B' : '#0F2547';
+  const secondaryColor = isDark ? '#FFFFFF' : '#2563EB';
+  const accentColor = isDark ? '#FBBF24' : '#D97706';
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 32 32"
+      viewBox="0 0 36 36"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       aria-label="SiteVoice AEC Logo"
       role="img"
     >
-      {/* Architectural Roof / Structural Truss */}
+      {/* Left tower / sound bar */}
+      <rect x="4" y="17" width="4" height="12" rx="1.5" fill={primaryColor} />
+      {/* Mid-left building / sound bar */}
+      <rect x="10" y="11" width="4.5" height="18" rx="1.5" fill={primaryColor} />
+      {/* Center tallest architectural spire / voice peak */}
       <path
-        d="M5 12.5L16 5.5L27 12.5"
-        stroke="#526581"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        d="M16.5 7.5C16.5 6.67157 17.1716 6 18 6H19.5C20.3284 6 21 6.67157 21 7.5V29H16.5V7.5Z"
+        fill={accentColor}
       />
-
-      {/* Acoustic Voice Modulation Columns (Structural Pillars) */}
-      {/* Pillar 1 */}
-      <rect x="7" y="14" width="3" height="10" rx="1.5" fill="#526581" />
-      {/* Pillar 2 */}
-      <rect x="12" y="10" width="3" height="14" rx="1.5" fill="#526581" />
-      {/* Pillar 3 */}
-      <rect x="17" y="8.5" width="3" height="15.5" rx="1.5" fill="#526581" />
-      {/* Pillar 4 */}
-      <rect x="22" y="13.5" width="3" height="10.5" rx="1.5" fill="#526581" />
-
-      {/* Subtle Construction Apex / Surveyor Datum Accent */}
-      <circle cx="16" cy="5.5" r="2" fill="#D69A3A" />
-
-      {/* Structural Foundation Beam */}
+      {/* Right building with architectural bevel */}
       <path
-        d="M5 26.5H27"
-        stroke="#526581"
-        strokeWidth="2"
+        d="M23 13.5L27.5 11V29H23V13.5Z"
+        fill={secondaryColor}
+      />
+      {/* Far right sound bar */}
+      <rect x="29.5" y="18" width="3" height="11" rx="1.5" fill={secondaryColor} opacity="0.85" />
+      {/* Ground datum line */}
+      <path
+        d="M3 30.5H33"
+        stroke={isDark ? 'rgba(255,255,255,0.45)' : '#94A3B8'}
+        strokeWidth="1.8"
         strokeLinecap="round"
       />
     </svg>

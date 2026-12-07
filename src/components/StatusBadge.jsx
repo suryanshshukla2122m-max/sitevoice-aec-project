@@ -1,7 +1,8 @@
 import React from 'react';
 
 /**
- * Status and Priority badge with AEC industrial styling.
+ * Clean semantic status and priority indicator for construction records.
+ * Uses restrained tinted backgrounds paired with explicit text labels (no hue-only signaling).
  */
 export function StatusBadge({ status, type = 'status' }) {
   if (!status) return null;
@@ -16,7 +17,6 @@ export function StatusBadge({ status, type = 'status' }) {
     else if (normalized === 'medium') badgeClass = 'badge-priority-medium';
     else if (normalized === 'low') badgeClass = 'badge-priority-low';
   } else {
-    // Status badges
     if (normalized === 'open') badgeClass = 'badge-status-open';
     else if (normalized === 'in progress') badgeClass = 'badge-status-in-progress';
     else if (normalized === 'resolved') badgeClass = 'badge-status-resolved';
@@ -25,12 +25,7 @@ export function StatusBadge({ status, type = 'status' }) {
     else if (normalized === 'completed') badgeClass = 'badge-status-completed';
   }
 
-  return (
-    <span className={`status-badge ${badgeClass}`}>
-      <span className="badge-dot" />
-      {status}
-    </span>
-  );
+  return <span className={`status-badge ${badgeClass}`}>{status}</span>;
 }
 
 export default StatusBadge;
